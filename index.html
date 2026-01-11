@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>HELI HERESY – VERY TREMENDOUS EDITION</title>
+<style>
+html,body{
+  margin:0;
+  background:#0b0b0b;
+  color:#f5f5f5;
+  font-family: "Times New Roman", serif;
+  overflow:hidden;
+}
+canvas{
+  display:block;
+  margin:0 auto;
+  background: radial-gradient(circle at top, #222 0%, #000 70%);
+}
+#banner{
+  position:absolute;
+  top:20px;
+  width:100%;
+  text-align:center;
+  font-size:28px;
+  letter-spacing:2px;
+  color:gold;
+  text-shadow:0 0 12px rgba(255,215,0,.8);
+  pointer-events:none;
+}
+</style>
+</head>
+<body>
+
+<div id="banner"></div>
+<canvas id="game" width="960" height="540"></canvas>
+
+<script>
+/* =========================
+   CORE CONSTANTS
+   ========================= */
+const W=960,H=540;
+const GRAVITY=0.85;
+const SPEED=4.5;
+const JUMP=-15;
+const SHAKE_MAX=6;
+
+/* =========================
+   CANVAS
+   ========================= */
+const c=document.getElementById("game");
+const ctx=c.getContext("2d");
+
+/* =========================
+   INPUT
+   ========================= */
+const keys={};
+addEventListener("keydown",e=>keys[e.key]=true);
+addEventListener("keyup",e=>keys[e.key]=false);
+
+/* =========================
+   ASSETS
+   ========================= */
+const head=new Image();
+head.src="head.png";
+
+/* =========================
+   CAMERA
+   ========================= */
+let camX=0,shake=0;
+
+/* =========================
+   BANNER SYSTEM
+   ========================= */
+const banner=document.getElementById("banner");
+let bannerTimer=0;
+function say(text){
+  banner.textContent=text;
+  bannerTimer=180;
+}
+
+/* =========================
+   PLAYER
+   ========================= */
+const player={
+  x:120,y:420,w:22,h:42,
+  vx:0,vy:0,onGround:false,
+  facing:1,
+  hp:10,
+  weapon:"pistol",
+  ammo:Infinity
+};
+
+/* =========================
+   WEAPONS
+   ========================= */
+const weapons={
+  pistol:{rate:10,speed:9,color:"#0ff",damage:1},
+  truth:{rate:18,speed:7,color:"#ff0",damage:2},
+  rational:{rate:30,speed:5,color:"#f0f",damage:3}
+};
+
+/* =========================
+   WORLD (LONG, ORNATE)
+   ========================= */
+const platforms=[];
+for(let i=0;i<40;i++){
+  platforms.push({x:i*240,y:460,w:240,h:80});
+  if(i%3===0){
+    platforms.push({x:i*240+80,y:380,w:120,h:18});
+    platforms.push({x:i*240+140,y:320,w:120,h:18});
+  }
+}
+
+/* =========================
+   ENTITIES
+   ========================= */
+const bullets=[];
+const angels=[];
+const drops=[];
+const explosions=[];
+
+/* =========================
+   GOD BOSS
+   ========================= */
+const god={
+  active:false,
+  x:9000,y:200,
+  hp:60,
+  phase:0
+};
+
+/* =========================
+   SPAWNERS
+   ========================= */
+function spawnAngel(type=0){
+  angels.push({
+    x:camX+W+60,
+    y:80+Math.random()*240,
+    vx:-2-Math.random(),
+    hp:type?6:3,
+    type
+  });
+}
+
+/* =========================
+   UPDATE
+   ========================= */
+let frame=0;
+function update(){
+  frame++;
+
+  /* Banner decay */
+  if(bannerTimer>0){bannerTimer--;} else banner.textContent="";
+
+  /* ---- PLAYER INPUT ---- */
+  player.vx=0;
+  if(keys["a"]){player.vx=-SPEED;player.facing=-1;}
+  if(keys["d"]){player.vx=SPEED;player.facing=1;}
+  if(keys[" "]&&player.onGround){
+    player.vy=JUMP;
+    player.onGround=false;
+  }
+
+  /* Shooting */
+  const wpn=weapons[player.weapon];
+  if(keys["k"]&&frame%wpn.rate===0){
+    bullets.push({
+      x:player.x+player.facing*12,
+      y:player.y-player.h+18,
+      vx:player.facing*wpn.speed,
+      dmg:wpn.damage,
+      life:80,
+      color:wpn.color
+    });
+  }
+
+  /* Physics */
+  player.vy+=GRAVITY;
+  player.x+=player.vx;
+  player.y+=player.vy;
+  player.onGround=false;
+
+  platforms.forEach(p=>{
+    if(player.x<p.x+p.w&&player.x+player.w>p.x&&
+       player.y<p.y&&player.y+player.h>p.y&&player.vy>=0){
+      player.y=p.y-player.h;
+      player.vy=0;
+      player.onGround=true;
+    }
+  });
+
+  /* Camera */
+  camX=player.x-200;
+
+  /* Bullets */
+  bullets.forEach(b=>{b.x+=b.vx;b.life--;});
+  for(let i=bullets.length-1;i>=0;i--)
+    if(bullets[i].life<=0)bullets.splice(i,1);
+
+  /* Angels */
+  if(frame%120===0)spawnAngel();
+  if(frame%360===0)spawnAngel(1);
+
+  angels.forEach(a=>a.x+=a.vx);
+
+  /* Collisions */
+  bullets.forEach(b=>{
+    angels.forEach(a=>{
+      if(b.x>a.x-18&&b.x<a.x+18&&b.y>a.y-18&&b.y<a.y+18){
+        a.hp-=b.dmg;
+        b.life=0;
+        shake=Math.min(SHAKE_MAX,shake+2);
+        if(a.hp<=0){
+          drops.push({x:a.x,y:a.y});
+          explosions.push({x:a.x,y:a.y,t:20});
+        }
+      }
+    });
+  });
+
+  for(let i=angels.length-1;i>=0;i--)
+    if(angels[i].hp<=0||angels[i].x<camX-100)
+      angels.splice(i,1);
+
+  /* Pickups */
+  drops.forEach((d,i)=>{
+    if(Math.abs(player.x-d.x)<20&&Math.abs(player.y-d.y)<40){
+      const roll=Math.random();
+      if(roll<0.4){player.weapon="truth";player.ammo=40;say("TRUTH ACQUIRED");}
+      else{player.weapon="rational";player.ammo=20;say("RATIONAL THOUGHT ONLINE");}
+      drops.splice(i,1);
+    }
+  });
+
+  /* God trigger */
+  if(!god.active&&player.x>8800){
+    god.active=true;
+    say("GOD HAS ENTERED THE HITBOX");
+  }
+}
+
+/* =========================
+   DRAW
+   ========================= */
+function draw(){
+  ctx.save();
+  ctx.translate(
+    -camX+(Math.random()-0.5)*shake,
+    (Math.random()-0.5)*shake
+  );
+
+  ctx.clearRect(camX,0,W,H);
+
+  /* Platforms */
+  ctx.fillStyle="#3a3a3a";
+  platforms.forEach(p=>ctx.fillRect(p.x,p.y,p.w,p.h));
+
+  /* Player */
+  ctx.fillStyle="#bbb";
+  ctx.fillRect(player.x,player.y-player.h,player.w,player.h);
+  ctx.drawImage(head,player.x-10,player.y-player.h-30,40,40);
+
+  /* Bullets */
+  bullets.forEach(b=>{
+    ctx.fillStyle=b.color;
+    ctx.fillRect(b.x,b.y,6,2);
+  });
+
+  /* Angels */
+  angels.forEach(a=>{
+    ctx.fillStyle=a.type?"#ffae00":"#f5c542";
+    ctx.beginPath();
+    ctx.arc(a.x,a.y,18,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  /* Drops */
+  ctx.fillStyle="#0f0";
+  drops.forEach(d=>ctx.fillRect(d.x-6,d.y-6,12,12));
+
+  /* Explosions */
+  explosions.forEach(e=>{
+    ctx.fillStyle="orange";
+    ctx.beginPath();
+    ctx.arc(e.x,e.y,20-e.t,0,Math.PI*2);
+    ctx.fill();
+    e.t--;
+  });
+
+  /* God */
+  if(god.active){
+    ctx.fillStyle="gold";
+    ctx.font="80px serif";
+    ctx.fillText("☼",god.x,god.y);
+  }
+
+  ctx.restore();
+
+  shake*=0.85;
+
+  /* HUD */
+  ctx.fillStyle="#fff";
+  ctx.fillText(`Weapon: ${player.weapon}`,20,20);
+}
+
+/* =========================
+   LOOP
+   ========================= */
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
